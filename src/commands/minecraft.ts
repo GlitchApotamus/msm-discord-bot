@@ -1,4 +1,5 @@
-import { PermissionFlagsBits, SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction, type Interaction, type SlashCommandStringOption, type SlashCommandSubcommandBuilder } from 'discord.js';
+import { PermissionFlagsBits, SlashCommandBuilder, type AutocompleteInteraction, type Interaction, type SlashCommandStringOption, type SlashCommandSubcommandBuilder } from 'discord.js';
+import { safeReply } from '../helpers/discord.js';
 import type { ActionPanel, BotConfig, ServerOption } from '../types/index.js';
 
 export function createCommand(_servers: ServerOption[] = []) {
@@ -33,15 +34,6 @@ async function buildServerChoices(panel: ActionPanel, config: BotConfig, interac
 }
 
 export const command = createCommand();
-
-async function safeReply(interaction: ChatInputCommandInteraction, content: string): Promise<void> {
-  const payload = { content, flags: 64 };
-  if (interaction.deferred || interaction.replied) {
-    await interaction.editReply(payload);
-    return;
-  }
-  await interaction.reply(payload);
-}
 
 export async function handleInteraction(interaction: Interaction, panel: ActionPanel, config: BotConfig): Promise<void> {
   if (typeof interaction.isAutocomplete === 'function' && interaction.isAutocomplete() && interaction.commandName === 'minecraft') {
