@@ -14,8 +14,8 @@ export function loadConfig(env: Env = process.env): AppConfig {
       url.pathname !== '/' || url.search || url.hash) {
     throw new Error('MSM_URL must be an HTTP(S) origin without credentials or a path');
   }
-  const id = required(env, 'MSM_SERVER_ID');
-  if (!/^srv_[A-Za-z0-9_-]{1,40}$/.test(id)) throw new Error('MSM_SERVER_ID is invalid');
+  const id = env.MSM_SERVER_ID?.trim();
+  if (id && !/^srv_[A-Za-z0-9_-]{1,40}$/.test(id)) throw new Error('MSM_SERVER_ID is invalid');
   const forwardedHttps = env.MSM_FORWARDED_HTTPS || 'false';
   if (!['true', 'false'].includes(forwardedHttps)) throw new Error('MSM_FORWARDED_HTTPS must be true or false');
   if (!env.MSM_PASSWORD) throw new Error('MSM_PASSWORD is required');
@@ -32,7 +32,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     panelUrl: url.origin,
     username: required(env, 'MSM_USERNAME'),
     password: env.MSM_PASSWORD,
-    serverId: id,
+    serverId: id || undefined,
     serverName: env.MSM_SERVER_NAME?.trim().slice(0, 100) || 'Minecraft server',
     forwardedHttps: forwardedHttps === 'true',
   };
