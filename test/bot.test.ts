@@ -31,7 +31,7 @@ test('authorized power commands defer and report success', async () => {
     isChatInputCommand: () => true,
     commandName: 'minecraft',
     guildId: 'guild',
-    options: { getSubcommand: () => 'start' },
+    options: { getSubcommand: () => 'start', getString: () => undefined },
     memberPermissions: { has: () => true },
     deferReply: async () => calls.push('deferred'),
     editReply: async (reply: { content: string }) => calls.push(reply.content),
@@ -43,4 +43,33 @@ test('authorized power commands defer and report success', async () => {
     serverName: 'SMP',
   });
   assert.deepEqual(calls, ['deferred', 'start', 'start request completed for SMP.']);
+});
+
+test('autocomplete resolves matching server choices', async () => {
+  const responds: Array<Array<{ name: string; value: string }>> = [];
+  const interaction = {
+    isAutocomplete: () => true,
+    commandName: 'minecraft',
+    options: { getFocused: () => 'beta' },
+    respond: async (choices: Array<{ name: string; value: string }>) => { responds.push(choices); },
+  } as any;
+
+  await handleInteraction(interaction, {
+    listServers: async () => [
+      { id: 'srv_alpha', name: 'Alpha' },
+      { id: 'srv_beta', name: 'Beta' },
+      { id: 'srv_gamma', name: 'Gamma' },
+    ],
+    action: async () => undefined,
+  }, {
+    token: 't',
+    clientId: '123456789012345',
+    guildId: 'guild',
+    serverId: 'srv_beta',
+    serverName: 'Beta',
+  });
+
+  assert.deepEqual(responds[0], [
+    { name: 'Beta', value: 'srv_beta' },
+  ]);
 });
