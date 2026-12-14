@@ -1,6 +1,6 @@
 # Minecraft Server Manager Discord sidecar
 
-A Discord bot for one server managed by [Minecraft Server Manager](https://github.com/anefzaoui/minecraft-server-manager). It uses the panel's session-authenticated HTTP endpoints for server power actions. The public API token is read-only and cannot control servers.
+A Discord bot for [Minecraft Server Manager](https://github.com/anefzaoui/minecraft-server-manager) that issues panel-authenticated power actions for one or more managed servers. The server is chosen at command time via a required Discord autocomplete option, so users do not need to know or manually add a server ID in `.env`.
 
 Disclaimer: this project was created with AI assistance. Some parts may be rough, and you should expect bugs or edge cases while running it. It is provided as-is for hobby and personal use.
 
@@ -23,6 +23,8 @@ If you discover a security issue or vulnerability in this project, please do not
 ## Features
 
 - `/minecraft start`, `/minecraft stop`, and `/minecraft restart`.
+- The `server` option is required, autocomplete-backed, and populates from the manager panel’s available server list.
+- `MSM_SERVER_ID` is no longer needed for normal operation and is only kept as an optional fallback for advanced/local setups.
 - Power commands require the Discord **Manage Server** permission at execution time. Responses are private.
 
 ## Prerequisites
@@ -62,9 +64,9 @@ Before setup, make sure you have:
 2. Give that bot account only the permissions it needs for the target server, ideally **View** and **Power** on that server only, and do not enable 2FA for it.
 3. Save the bot account username and password somewhere secure; these will be used for `MSM_USERNAME` and `MSM_PASSWORD`.
 4. Make sure the bot user has access to the correct server and can view that server from the panel.
-5. Find the server ID (`srv_...`) in the panel's server URL or from the server list; set this to `MSM_SERVER_ID`.
-6. Set a friendly name like `SMP` in `MSM_SERVER_NAME`.
-7. Put the manager URL, username, password, and server ID into environment variables or `.env`.
+5. The server is selected in Discord by the `server` command option, so users do not need to know the server ID ahead of time.
+6. Optional: set a friendly default label like `SMP` in `MSM_SERVER_NAME` only if you want a local fallback name.
+7. Put the manager URL, username, and password into environment variables or `.env`.
 
 ## Step 4: Install dependencies and configure the bot
 
@@ -90,10 +92,12 @@ DISCORD_GUILD_ID=your_guild_id
 MSM_URL=http://minecraft-panel:25566
 MSM_USERNAME=your_panel_username
 MSM_PASSWORD=your_panel_password
-MSM_SERVER_ID=srv_123
+MSM_SERVER_ID=
 MSM_SERVER_NAME=SMP
 MSM_FORWARDED_HTTPS=true
 ```
+
+`MSM_SERVER_ID` is optional for advanced setups only. The slash command itself requires a `server` selection, so normal use does not require any server ID to be manually added to `.env`.
 
 5. Restrict permissions on the file if needed:
 
@@ -129,6 +133,8 @@ bun test
 
 You should now be able to use `/minecraft start`, `/minecraft stop`, or `/minecraft restart` in the guild to control the server.
 
+The `server` option is required and is populated from the panel via autocomplete. You can type to filter or choose a server from the list. The command will not run without a selected server.
+
 ## Step 7: Run it with Docker Compose
 
 Run from the project root:
@@ -147,7 +153,7 @@ The existing external `minecraft-panel` network and manager must already be runn
 
 The supplied URL reaches the manager by container name over the existing Docker network. That manager's Compose configuration sets `COOKIE_SECURE=true` and `TRUST_PROXY=1`, so the example also sets `MSM_FORWARDED_HTTPS=true`: the bot sends `X-Forwarded-Proto: https` to allow a secure session cookie over the private Docker connection. **This header does not encrypt traffic.** Use it only on a trusted isolated network with a correctly configured manager; credentials and cookies travel in plaintext on HTTP. Prefer an HTTPS panel URL and set `MSM_FORWARDED_HTTPS=false` when the panel is reachable through HTTPS.
 
-The bot retries an expired session once; failed login attempts are paused for 15 minutes to avoid repeatedly locking the account. Restart the bot after correcting credentials. The manager's internal panel API may change between releases; this project targets the current upstream `/login`, `/api/servers/live`, and `/api/servers/:id/{start,stop,restart}` endpoints. Pin and test manager upgrades.
+The bot retries an expired session once; failed login attempts are paused for 15 minutes to avoid repeatedly locking the account. Restart the bot after correcting credentials. The manager's internal panel API may change between releases; this project targets the current upstream `/login`, `/api/servers`, `/api/servers/live`, and `/api/servers/:id/{start,stop,restart}` endpoints. Pin and test manager upgrades.
 
 ## Modern Bun dev workflow
 
@@ -206,6 +212,7 @@ This will trigger the workflow and publish a versioned image in addition to the 
 
 - **Login failure:** verify credentials, account permissions, panel setup, and secure-cookie/proxy settings. 2FA-protected accounts cannot be used for unattended login.
 - **Server not found:** verify the server ID and that the account has View permission.
+- **Autocomplete empty:** confirm the bot account can access `/api/servers` and that the panel returns server entries with `server_id` or `id` names.
 - **No announcements:** verify channel ID, guild membership, and bot channel permissions. Inspect bot logs for polling or send errors.
 - **Power request timed out:** the panel may still complete it. Check the actual server state in the panel before retrying.
 
