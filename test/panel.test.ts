@@ -15,7 +15,7 @@ async function fixture(t: { after: (callback: () => void | Promise<void>) => voi
     password: ' pass ',
     serverId: 'srv_123',
     forwardedHttps: true,
-  });
+  }, fetch);
 }
 
 test('logs in, reads status, and sends an authenticated power request', async (t) => {
@@ -29,7 +29,7 @@ test('logs in, reads status, and sends an authenticated power request', async (t
     } else {
       assert.equal(req.headers.cookie, 'msm.sid=signed');
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(
-        req.url === '/api/servers/live'
+        req.url === '/api/v1/servers/live'
           ? { ok: true, servers: { srv_123: { status: 'running' } } }
           : { ok: true },
       ));
@@ -38,7 +38,7 @@ test('logs in, reads status, and sends an authenticated power request', async (t
   assert.equal(await panel.status(), 'running');
   await panel.action('restart');
   assert.deepEqual(seen.map((r) => [r.method, r.path]), [
-    ['POST', '/login'], ['GET', '/api/servers/live'], ['POST', '/api/servers/srv_123/restart'],
+    ['POST', '/login'], ['GET', '/api/servers/live'], ['GET', '/servers/live'], ['GET', '/api/v1/servers/live'], ['POST', '/api/servers/srv_123/restart'],
   ]);
   assert.equal(new URLSearchParams(seen[0].body).get('password'), ' pass ');
   assert.equal(seen[0].headers['x-forwarded-proto'], 'https');
@@ -51,7 +51,7 @@ test('prefers mc_version and server type over generic numeric version strings', 
       res.writeHead(302, { Location: '/', 'Set-Cookie': 'msm.sid=signed; HttpOnly; Secure; Path=/' }).end();
       return;
     }
-    if (req.url === '/api/servers/live') {
+    if (req.url === '/api/v1/servers/live') {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
         ok: true,
         servers: {
@@ -74,6 +74,22 @@ test('prefers mc_version and server type over generic numeric version strings', 
   assert.equal(status.players, 5);
   assert.equal(status.maxPlayers, 50);
   assert.match(status.message ?? '', /Welcome to this shit hold|Welcome/);
+});
+
+test('surfaces read-only API rejection from the live action route', async (t) => {
+  const panel = await fixture(t, (req, res) => {
+    if (req.url === '/login') {
+      res.writeHead(302, { Location: '/', 'Set-Cookie': 'msm.sid=signed; Path=/' }).end();
+      return;
+    }
+    if (req.url === '/api/servers/live') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true, servers: { srv_123: { status: 'running' } } }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: false, error: 'This API is read-only.' }));
+  });
+
+  await assert.rejects(panel.action('restart'), /This API is read-only/);
 });
 
 test('renews an expired session once and rejects a missing server', async (t) => {
