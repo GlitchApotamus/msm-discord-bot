@@ -5,8 +5,8 @@ export interface AppConfig {
   panelUrl: string;
   username: string;
   password: string;
-  serverId: string;
-  serverName: string;
+  serverId?: string;
+  serverName?: string;
   forwardedHttps: boolean;
 }
 
@@ -14,7 +14,8 @@ export interface BotConfig {
   token: string;
   clientId: string;
   guildId: string;
-  serverName: string;
+  serverId?: string;
+  serverName?: string;
 }
 
 export interface ServerStatusDetails {
@@ -25,21 +26,27 @@ export interface ServerStatusDetails {
   message?: string;
 }
 
+export interface ServerOption {
+  id: string;
+  name: string;
+}
+
 export interface StatusPanel {
-  status(): Promise<string>;
-  statusDetails?(): Promise<ServerStatusDetails>;
+  status(serverId?: string): Promise<string>;
+  statusDetails?(serverId?: string): Promise<ServerStatusDetails>;
 }
 
 export interface ActionPanel {
-  status?(): Promise<string>;
-  statusDetails?(): Promise<ServerStatusDetails>;
-  action(action: 'start' | 'stop' | 'restart'): Promise<void>;
+  status?(serverId?: string): Promise<string>;
+  statusDetails?(serverId?: string): Promise<ServerStatusDetails>;
+  listServers?(): Promise<ServerOption[]>;
+  action(action: 'start' | 'stop' | 'restart', serverId?: string): Promise<void>;
 }
 
 export interface PanelConfig {
   panelUrl: string;
   username: string;
   password: string;
-  serverId: string;
+  serverId?: string;
   forwardedHttps: boolean;
 }
