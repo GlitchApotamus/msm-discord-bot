@@ -18,7 +18,7 @@ export class BotService {
     this.client.on(Events.Error, (error) => console.error('Discord client error:', error.message));
     registerInteractionHandler(this.client, this.panel, this.config);
     this.client.once(Events.ClientReady, () => {
-      void handleReady(this.client, this.rest, this.config);
+      void handleReady(this.client, this.rest, this.config, this.panel);
     });
   }
 
