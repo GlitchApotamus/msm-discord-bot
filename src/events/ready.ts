@@ -1,6 +1,6 @@
 import { REST, Routes, type Client } from 'discord.js';
 import { createCommand } from '../commands/minecraft.js';
-import type { PanelClient } from '../panel.js';
+import type { PanelClient } from '../structures/panel.js';
 import type { BotConfig } from '../types/index.js';
 
 export async function handleReady(client: Client, rest: REST, config: BotConfig, panel: PanelClient): Promise<void> {

@@ -1,4 +1,4 @@
-import type { PanelConfig, ServerOption, ServerStatusDetails } from './types/index.js';
+import type { PanelConfig, ServerOption, ServerStatusDetails } from '../types/index.js';
 
 export class PanelClient {
   config: PanelConfig;
@@ -238,19 +238,21 @@ export class PanelClient {
   }
 
   async statusDetails(serverId = this.config.serverId): Promise<ServerStatusDetails> {
-    const data = await this.request<{ ok: boolean; servers?: Record<string, {
-      status?: string;
-      startedAt?: string | null;
-      started_at?: string | null;
-      uptimeSeconds?: number | string | null;
-      uptime?: number | string | null;
-      phase?: string | null;
-      players?: { online?: number; max?: number } | number | null;
-      version?: string;
-      mc_version?: string;
-      mcVersion?: string;
-      message?: string | null;
-    }> }>('/api/servers/live');
+    const data = await this.request<{
+      ok: boolean; servers?: Record<string, {
+        status?: string;
+        startedAt?: string | null;
+        started_at?: string | null;
+        uptimeSeconds?: number | string | null;
+        uptime?: number | string | null;
+        phase?: string | null;
+        players?: { online?: number; max?: number } | number | null;
+        version?: string;
+        mc_version?: string;
+        mcVersion?: string;
+        message?: string | null;
+      }>
+    }>('/api/servers/live');
     if (!serverId) throw new Error('No server ID was provided; choose a server from the available list');
     const server = data.servers?.[serverId];
     if (!server || typeof server.status !== 'string' || !server.status) {

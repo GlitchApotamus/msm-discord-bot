@@ -1,3 +1,3 @@
-import { startBot } from './app.js';
+import { startBot } from './structures/app.js';
 
 await startBot();

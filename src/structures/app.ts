@@ -1,7 +1,7 @@
 import { Client, GatewayIntentBits, Partials, REST } from 'discord.js';
-import { loadConfig } from './config.js';
+import { loadConfig } from '../config.js';
 import { PanelClient } from './panel.js';
-import { BotService } from './services/BotService.js';
+import { BotService } from '../services/BotService.js';
 
 export function createBotApp() {
   const config = loadConfig();

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
-import { PanelClient } from '../src/panel.js';
+import { PanelClient } from '../src/structures/panel.js';
 
 async function fixture(t: { after: (callback: () => void | Promise<void>) => void }, handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>) {
   const server = createServer(handler);

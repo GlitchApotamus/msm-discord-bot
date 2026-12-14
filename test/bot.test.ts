@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PermissionFlagsBits } from 'discord.js';
-import { handleInteraction } from '../src/bot.js';
+import { handleInteraction } from '../src/structures/bot.js';
 
 test('power commands require Manage Server and never call the panel when denied', async () => {
   let called = false;

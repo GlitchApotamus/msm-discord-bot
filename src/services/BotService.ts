@@ -2,7 +2,7 @@ import { Events, type Client, type REST } from 'discord.js';
 import { registerInteractionHandler } from '../events/interactionCreate.js';
 import { handleReady } from '../events/ready.js';
 import type { BotConfig } from '../types/index.js';
-import type { PanelClient } from '../panel.js';
+import type { PanelClient } from '../structures/panel.js';
 
 export class BotService {
   constructor(
