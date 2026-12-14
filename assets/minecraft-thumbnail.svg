@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Minecraft grass block icon">
+  <defs>
+    <linearGradient id="grassTop" x1="0%" x2="0%" y1="0%" y2="100%">
+      <stop offset="0%" stop-color="#7ed957"/>
+      <stop offset="100%" stop-color="#5abf3a"/>
+    </linearGradient>
+    <linearGradient id="grassSide" x1="0%" x2="100%" y1="0%" y2="100%">
+      <stop offset="0%" stop-color="#9adf61"/>
+      <stop offset="100%" stop-color="#6d9d3b"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="256" height="256" fill="#dfeaf9"/>
+
+  <g transform="translate(12 12)">
+    <path d="M20 120 L118 58 L220 120 L118 182 Z" fill="url(#grassTop)"/>
+    <path d="M20 120 L118 182 L118 228 L20 166 Z" fill="url(#grassSide)" opacity="0.95"/>
+    <path d="M118 182 L220 120 L220 166 L118 228 Z" fill="#587d2a" opacity="0.9"/>
+
+    <path d="M40 116 L118 72 L196 116 L118 160 Z" fill="#95dc5d" opacity="0.95"/>
+    <path d="M32 122 L118 175 L118 210 L32 156 Z" fill="#7d8c38" opacity="0.8"/>
+    <path d="M118 175 L204 122 L204 156 L118 210 Z" fill="#5c7a34" opacity="0.8"/>
+
+    <g opacity="0.92">
+      <path d="M62 103 L82 92 L99 103 L78 114 Z" fill="#4db85e"/>
+      <path d="M97 108 L122 94 L141 107 L116 120 Z" fill="#50ba59"/>
+      <path d="M136 113 L160 100 L178 111 L154 124 Z" fill="#5ec862"/>
+      <path d="M72 119 L95 108 L110 118 L88 129 Z" fill="#3fa65a"/>
+      <path d="M127 125 L151 112 L167 121 L143 135 Z" fill="#4ea75e"/>
+    </g>
+
+    <g opacity="0.82">
+      <path d="M70 138 L118 168 L118 198 L70 168 Z" fill="#6e4224"/>
+      <path d="M118 168 L168 138 L168 168 L118 198 Z" fill="#7a4f2d"/>
+      <path d="M70 168 L118 198 L118 228 L70 198 Z" fill="#56341d"/>
+      <path d="M118 198 L168 168 L168 198 L118 228 Z" fill="#492b19"/>
+    </g>
+  </g>
+</svg>

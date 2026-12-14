@@ -1,0 +1,15 @@
+services:
+  msm-discord-bot:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    init: true
+    environment:
+      NODE_ENV: production
+    networks:
+      - minecraft-panel
+
+networks:
+  minecraft-panel:
+    external: true

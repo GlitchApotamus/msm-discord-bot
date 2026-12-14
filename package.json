@@ -1,0 +1,26 @@
+{
+  "name": "msm-discord-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Discord sidecar for Minecraft Server Manager",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "bun run --watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/src/index.js",
+    "test": "bun test ./**/*.test.ts",
+    "docker:build": "docker build -t msm-discord-bot:local .",
+    "docker:run": "docker run --rm --env-file .env --network minecraft-panel msm-discord-bot:local"
+  },
+  "dependencies": {
+    "discord.js": "^14.22.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "tsx": "^4.20.3",
+    "typescript": "^5.9.2"
+  }
+}
