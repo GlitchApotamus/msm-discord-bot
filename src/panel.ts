@@ -1,4 +1,4 @@
-import type { PanelConfig, ServerStatusDetails } from './types/index.js';
+import type { PanelConfig, ServerOption, ServerStatusDetails } from './types/index.js';
 
 export class PanelClient {
   config: PanelConfig;
@@ -185,9 +185,39 @@ export class PanelClient {
     return null;
   }
 
-  async resolveVersion(): Promise<string | null> {
+  async listServers(): Promise<ServerOption[]> {
+    const payload = await this.requestAny<Record<string, unknown>>('/api/servers');
+    const servers = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+
+    if (!servers || typeof servers !== 'object') return [];
+
+    const ifArray = Array.isArray((servers as { servers?: unknown }).servers) ? (servers as { servers?: unknown[] }).servers : undefined;
+    if (ifArray) {
+      return ifArray.flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        const candidate = item as Record<string, unknown>;
+        const id = typeof candidate.server_id === 'string' ? candidate.server_id : typeof candidate.id === 'string' ? candidate.id : typeof candidate.serverId === 'string' ? candidate.serverId : null;
+        const name = typeof candidate.server_name === 'string' ? candidate.server_name : typeof candidate.name === 'string' ? candidate.name : typeof candidate.serverName === 'string' ? candidate.serverName : null;
+        if (!id || !name) return [];
+        return [{ id, name }];
+      });
+    }
+
+    const mapping = Object.entries(servers).flatMap(([key, value]) => {
+      if (!value || typeof value !== 'object') return [];
+      const server = value as Record<string, unknown>;
+      const id = typeof server.server_id === 'string' ? server.server_id : typeof server.id === 'string' ? server.id : key;
+      const name = typeof server.server_name === 'string' ? server.server_name : typeof server.name === 'string' ? server.name : typeof server.serverName === 'string' ? server.serverName : key;
+      return [{ id, name }];
+    });
+
+    return mapping;
+  }
+
+  async resolveVersion(serverId = this.config.serverId): Promise<string | null> {
+    if (!serverId) return null;
     const candidates = [
-      `/api/servers/${encodeURIComponent(this.config.serverId)}`,
+      `/api/servers/${encodeURIComponent(serverId)}`,
       '/api/servers',
       '/api/servers/live',
     ];
@@ -202,12 +232,12 @@ export class PanelClient {
     return null;
   }
 
-  async status(): Promise<string> {
-    const details = await this.statusDetails();
+  async status(serverId = this.config.serverId): Promise<string> {
+    const details = await this.statusDetails(serverId);
     return details.status;
   }
 
-  async statusDetails(): Promise<ServerStatusDetails> {
+  async statusDetails(serverId = this.config.serverId): Promise<ServerStatusDetails> {
     const data = await this.request<{ ok: boolean; servers?: Record<string, {
       status?: string;
       startedAt?: string | null;
@@ -221,7 +251,8 @@ export class PanelClient {
       mcVersion?: string;
       message?: string | null;
     }> }>('/api/servers/live');
-    const server = data.servers?.[this.config.serverId];
+    if (!serverId) throw new Error('No server ID was provided; choose a server from the available list');
+    const server = data.servers?.[serverId];
     if (!server || typeof server.status !== 'string' || !server.status) {
       throw new Error('Configured server not found in panel status; check its ID and account permissions');
     }
@@ -243,8 +274,9 @@ export class PanelClient {
     };
   }
 
-  async action(action: 'start' | 'stop' | 'restart'): Promise<void> {
+  async action(action: 'start' | 'stop' | 'restart', serverId = this.config.serverId): Promise<void> {
+    if (!serverId) throw new Error('No server selected; provide a server_id option or set MSM_SERVER_ID');
     if (!['start', 'stop', 'restart'].includes(action)) throw new Error('Invalid power action');
-    await this.request(`/api/servers/${encodeURIComponent(this.config.serverId)}/${action}`, 'POST');
+    await this.request(`/api/servers/${encodeURIComponent(serverId)}/${action}`, 'POST');
   }
 }
