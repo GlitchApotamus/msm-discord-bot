@@ -2,8 +2,6 @@
 
 A Discord bot for [Minecraft Server Manager](https://github.com/anefzaoui/minecraft-server-manager) that issues panel-authenticated power actions for one or more managed servers. The server is chosen at command time via a required Discord autocomplete option, so users do not need to know or manually add a server ID in `.env`.
 
-Disclaimer: this project was created with AI assistance. Some parts may be rough, and you should expect bugs or edge cases while running it. It is provided as-is for hobby and personal use.
-
 ## Release checklist
 
 Before publishing a new GHCR image version:
@@ -25,7 +23,10 @@ If you discover a security issue or vulnerability in this project, please do not
 - `/minecraft start`, `/minecraft stop`, and `/minecraft restart`.
 - The `server` option is required, autocomplete-backed, and populates from the manager panel’s available server list.
 - `MSM_SERVER_ID` is no longer needed for normal operation and is only kept as an optional fallback for advanced/local setups.
-- Power commands require the Discord **Manage Server** permission at execution time. Responses are private.
+- Power commands require the Discord **Manage Server** permission at execution time.
+- Command responses use clean Discord embeds with the selected server and action status.
+- The bot follows the live panel contract used by the current MSM deployment: `/api/servers/live` for discovery and `/api/servers/:id/{start,stop,restart}` for actions.
+- The bot logs in using the panel session cookie (`msm.sid`) rather than assuming an API-key-only auth path.
 
 ## Prerequisites
 
@@ -67,23 +68,73 @@ Before setup, make sure you have:
 5. The server is selected in Discord by the `server` command option, so users do not need to know the server ID ahead of time.
 6. Optional: set a friendly default label like `SMP` in `MSM_SERVER_NAME` only if you want a local fallback name.
 7. Put the manager URL, username, and password into environment variables or `.env`.
+8. If your deployment requires HTTPS and a reverse proxy, use the public HTTPS origin for `MSM_URL` and set `MSM_FORWARDED_HTTPS=true` only when the manager expects the forwarded proto header.
+9. Confirm the panel has a write-capable session for the bot user; read-only sessions will successfully list servers but will fail on `/api/servers/:id/start|stop|restart` with `This API is read-only.` or a 405 response.
 
-## Step 4: Install dependencies and configure the bot
+## Docker Compose with the official GHCR image
 
-1. Open a terminal in the project root.
-2. Install Bun dependencies:
+For normal operation, use the published image from GitHub Container Registry instead of building from source locally.
 
-```bash
-bun install
+```yaml
+services:
+  msm-discord-bot:
+    image: ghcr.io/GlitchApotamus/msm-discord-bot:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+    # Add networks if you wish to communicate to msm locally
+    networks:
+      - panel-network
+# Add networks here also
+networks:
+  panel-network:
+    external: true
 ```
 
-3. Copy the example env file:
+Or you can integrate it into your MSM container by adding the above into the same file...
 
-```bash
-cp .env.example .env
+```yaml
+services:
+  msm:
+    image: ghcr.io/anefzaoui/minecraft-server-manager:latest
+    container_name: minecraft-server-manager
+    restart: unless-stopped
+    ports:
+      - "25564:25564"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DATA_DIR_HOST}:/data
+    environment:
+      - DATA_DIR_HOST=${DATA_DIR_HOST}
+      - TRUST_PROXY=1
+      - COOKIE_SECURE=true
+      - PANEL_HOST=0.0.0.0
+      - PANEL_PORT=25564
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - panel-network
+
+  msm-discord-bot:
+    image: ghcr.io/GlitchApotamus/msm-discord-bot:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+    # Add networks if you wish to communicate to msm locally
+    networks:
+      - panel-network
+
+networks:
+  panel-network:
+    external: true
 ```
 
-4. Fill in the values in `.env`:
+
+Create a `.env` file in the same directory as your Compose file:
 
 ```env
 DISCORD_TOKEN=your_discord_bot_token
@@ -92,35 +143,26 @@ DISCORD_GUILD_ID=your_guild_id
 MSM_URL=http://minecraft-panel:25566
 MSM_USERNAME=your_panel_username
 MSM_PASSWORD=your_panel_password
+# Only add this if you want a specific server ID. Otherwise leave blank to load all of your servers
 MSM_SERVER_ID=
-MSM_SERVER_NAME=SMP
+# Ensure this uses the same name you have in the panel.
+MSM_SERVER_NAME=
 MSM_FORWARDED_HTTPS=true
 ```
 
-`MSM_SERVER_ID` is optional for advanced setups only. The slash command itself requires a `server` selection, so normal use does not require any server ID to be manually added to `.env`.
-
-5. Restrict permissions on the file if needed:
+Then run:
 
 ```bash
-chmod 600 .env
+docker compose up -d
 ```
 
-6. If the panel is only available over HTTPS or through a reverse proxy, set `MSM_URL` to the HTTPS URL and set `MSM_FORWARDED_HTTPS=false` when appropriate.
-
-## Step 5: Run the bot locally
-
-Start the bot in development mode with Bun:
+Check logs:
 
 ```bash
-bun run dev
+docker compose logs -f
 ```
 
-Or do a production-style local build/test cycle:
-
-```bash
-bun run build
-bun test
-```
+This is the recommended path for production-like use. Local development and source builds live in [docs/local-development.md](docs/local-development.md).
 
 ## Step 6: Invite the bot to the server
 
@@ -135,85 +177,24 @@ You should now be able to use `/minecraft start`, `/minecraft stop`, or `/minecr
 
 The `server` option is required and is populated from the panel via autocomplete. You can type to filter or choose a server from the list. The command will not run without a selected server.
 
-## Step 7: Run it with Docker Compose
-
-Run from the project root:
-
-```bash
-docker compose up -d --build
-```
-
-Check logs:
-
-```bash
-docker compose logs -f
-```
+---
 
 The existing external `minecraft-panel` network and manager must already be running. This project expects the manager to be available over Docker networking and uses the configured `MSM_URL` to reach it. If your manager is not on the same network or is behind a reverse proxy, update the URL and Compose setup accordingly.
 
 The supplied URL reaches the manager by container name over the existing Docker network. That manager's Compose configuration sets `COOKIE_SECURE=true` and `TRUST_PROXY=1`, so the example also sets `MSM_FORWARDED_HTTPS=true`: the bot sends `X-Forwarded-Proto: https` to allow a secure session cookie over the private Docker connection. **This header does not encrypt traffic.** Use it only on a trusted isolated network with a correctly configured manager; credentials and cookies travel in plaintext on HTTP. Prefer an HTTPS panel URL and set `MSM_FORWARDED_HTTPS=false` when the panel is reachable through HTTPS.
 
-The bot retries an expired session once; failed login attempts are paused for 15 minutes to avoid repeatedly locking the account. Restart the bot after correcting credentials. The manager's internal panel API may change between releases; this project targets the current upstream `/login`, `/api/servers`, `/api/servers/live`, and `/api/servers/:id/{start,stop,restart}` endpoints. Pin and test manager upgrades.
+The bot retries an expired session once; failed login attempts are paused for 15 minutes to avoid repeatedly locking the account. Restart the bot after correcting credentials. The manager's internal panel API may change between releases; this project targets the current live endpoints discovered in the field: `/login`, `/api/servers/live`, and `/api/servers/:id/{start,stop,restart}`. The older `/api/v1/servers` route is treated as a fallback only and is not the preferred live contract.
 
-## Modern Bun dev workflow
+The bot also exposes a debugging script at `src/scripts/debug-servers-api.ts` for live validation of the login flow, discovery route, and action routes against your panel. It is useful when a deploy uses a reverse proxy or a different MSM version than the default assumptions.
 
-This project uses a modern Bun-based TypeScript setup with a direct runtime and a build step for production.
-
-- Local dev: `bun install` then `bun run dev`
-- Production build: `bun run build`
-- Tests: `bun test`
-- Container build: `docker build -t ghcr.io/<OWNER>/msm-discord-bot:local .`
-
-## Publishing to GHCR
-
-This repository includes a GitHub Actions workflow at [.github/workflows/ghcr-publish.yml](.github/workflows/ghcr-publish.yml) that builds and pushes the image to GitHub Container Registry.
-
-To publish:
-
-1. Push this repo to GitHub.
-2. Ensure the repository has GitHub Actions enabled.
-3. If you want the image under your personal namespace, use a repo owner such as `ghcr.io/<your-user>/msm-discord-bot`.
-4. The workflow triggers on pushes to `main` and on version tags matching `v*`.
-5. The published image is tagged with the branch or tag name plus `latest` on the default branch.
-
-Example commands:
-
-```bash
-# local image build
-bun install
-bun run build
-docker build -t ghcr.io/<OWNER>/msm-discord-bot:latest .
-
-# push to GHCR
-docker login ghcr.io -u <GITHUB_USERNAME>
-# or use a GitHub Actions workflow with GITHUB_TOKEN
-
-docker push ghcr.io/<OWNER>/msm-discord-bot:latest
-```
-
-To pull it later:
-
-```bash
-docker pull ghcr.io/<OWNER>/msm-discord-bot:latest
-```
-
-## Versioning / release tags
-
-For GHCR image versioning, create a tag like this before publishing a release:
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-This will trigger the workflow and publish a versioned image in addition to the `latest` tag on the default branch.
 
 ## Troubleshooting
 
 - **Login failure:** verify credentials, account permissions, panel setup, and secure-cookie/proxy settings. 2FA-protected accounts cannot be used for unattended login.
 - **Server not found:** verify the server ID and that the account has View permission.
-- **Autocomplete empty:** confirm the bot account can access `/api/servers` and that the panel returns server entries with `server_id` or `id` names.
-- **No announcements:** verify channel ID, guild membership, and bot channel permissions. Inspect bot logs for polling or send errors.
+- **Autocomplete empty:** confirm the bot account can access `/api/servers/live` and that the panel returns server entries in the object-map payload shape.
+- **Action request returns `This API is read-only.` or 405:** the bot user is authenticated but the session is not write-capable. Use a panel account with write/power privileges, or ensure the correct secure URL/proxy setup is in place.
+- **No announcements:** verify channel ID, guild membership, and bot channel permissions. Inspect bot logs for errors.
 - **Power request timed out:** the panel may still complete it. Check the actual server state in the panel before retrying.
+- **Route mismatch:** the live panel is not using the legacy `/api/v1/servers/...` pattern for write actions. This project prefers `/api/servers/live` and `/api/servers/:id/{start,stop,restart}`.
 
-Local tests: `bun install && bun test`.
