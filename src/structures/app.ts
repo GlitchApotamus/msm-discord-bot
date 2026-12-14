@@ -1,11 +1,11 @@
 import { Client, GatewayIntentBits, Partials, REST } from 'discord.js';
 import { loadConfig } from '../config.js';
+import { Logger } from '../helpers/logger.js';
 import { PanelClient } from './panel.js';
 import { BotService } from '../services/BotService.js';
 
 export function createBotApp() {
   const config = loadConfig();
-  const panel = new PanelClient(config);
   const client = new Client({
     intents: [
       GatewayIntentBits.Guilds
@@ -18,6 +18,8 @@ export function createBotApp() {
       Partials.Reaction,
     ],
   });
+  client.logger = new Logger();
+  const panel = new PanelClient(config, fetch, client);
   const rest = new REST({ version: '10' }).setToken(config.token);
   const bot = new BotService(client, rest, config, panel);
 

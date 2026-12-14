@@ -1,3 +1,6 @@
+import type { Client } from "discord.js";
+import type { Logger } from "../helpers/logger.js";
+
 export interface AppConfig {
   token: string;
   clientId: string;
@@ -49,4 +52,12 @@ export interface PanelConfig {
   password: string;
   serverId?: string;
   forwardedHttps: boolean;
+}
+
+export type AppClient = Client & { logger: Logger }
+
+declare module 'discord.js' {
+  interface Client {
+    logger: Logger;
+  }
 }

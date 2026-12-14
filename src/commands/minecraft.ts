@@ -1,6 +1,8 @@
-import { PermissionFlagsBits, SlashCommandBuilder, type AutocompleteInteraction, type Interaction, type SlashCommandStringOption, type SlashCommandSubcommandBuilder } from 'discord.js';
+import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder, type AutocompleteInteraction, type Interaction, type SlashCommandStringOption, type SlashCommandSubcommandBuilder } from 'discord.js';
 import { safeReply } from '../helpers/discord.js';
+import { Logger } from '../helpers/logger.js';
 import type { ActionPanel, BotConfig, ServerOption } from '../types/index.js';
+
 
 export function createCommand(_servers: ServerOption[] = []) {
   const withServerOption = (builder: SlashCommandSubcommandBuilder) => {
@@ -35,6 +37,24 @@ async function buildServerChoices(panel: ActionPanel, config: BotConfig, interac
 
 export const command = createCommand();
 
+function actionColor(action: 'start' | 'stop' | 'restart'): number {
+  switch (action) {
+    case 'start': return 0x3fb950;
+    case 'stop': return 0xf85149;
+    case 'restart': return 0xfbbf24;
+    default: return 0x5865f2;
+  }
+}
+
+function actionEmoji(action: 'start' | 'stop' | 'restart'): string {
+  switch (action) {
+    case 'start': return '▶️';
+    case 'stop': return '⏹️';
+    case 'restart': return '🔄';
+    default: return '⚙️';
+  }
+}
+
 export async function handleInteraction(interaction: Interaction, panel: ActionPanel, config: BotConfig): Promise<void> {
   if (typeof interaction.isAutocomplete === 'function' && interaction.isAutocomplete() && interaction.commandName === 'minecraft') {
     const choices = await buildServerChoices(panel, config, interaction);
@@ -60,11 +80,37 @@ export async function handleInteraction(interaction: Interaction, panel: ActionP
     const powerAction = action as 'start' | 'stop' | 'restart';
     await panel.action(powerAction, serverId);
     const targetName = serverId ? serverId : (config.serverName ?? 'the selected server');
-    await interaction.editReply({ content: `${powerAction} request completed for ${targetName}.`, allowedMentions: { parse: [] } });
+    const serverLabel = serverId ? serverId : config.serverName ?? 'the selected server';
+    const embed = new EmbedBuilder()
+      .setColor(actionColor(powerAction))
+      .setTitle(`${actionEmoji(powerAction)} ${powerAction.charAt(0).toUpperCase() + powerAction.slice(1)} request sent`)
+      .setDescription(`The ${powerAction} action has been queued.`)
+      .addFields(
+        { name: 'Server', value: serverLabel, inline: true },
+        { name: 'Status', value: powerAction === 'start' ? 'Starting' : powerAction === 'stop' ? 'Stopping' : 'Restarting', inline: true },
+      )
+      .setTimestamp(new Date())
+      .setFooter({ text: 'Minecraft Server Manager' });
+    await interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.error('Discord command failed:', message);
-    await interaction.editReply('The panel request failed. Check the bot logs for details.');
+    Logger.from(interaction.client).error('minecraft-command', 'Discord command failed:', message);
+    const embed = new EmbedBuilder()
+      .setColor(0xf85149)
+      .setTitle('⚠️ Action failed')
+      .setDescription('The panel request failed. Check the bot logs for details.')
+      .addFields({ name: 'Error', value: message.slice(0, 1000) || 'Unknown panel error' })
+      .setTimestamp(new Date())
+      .setFooter({ text: 'Minecraft Server Manager' });
+    await interaction.editReply({ embeds: [embed] });
   }
 }
+
+export default {
+  name: 'minecraft',
+  data: command,
+  async execute(interaction: Interaction, panel: ActionPanel, config: BotConfig): Promise<void> {
+    await handleInteraction(interaction, panel, config);
+  },
+};
 

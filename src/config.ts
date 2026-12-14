@@ -11,7 +11,7 @@ function required(env: Env, name: string): string {
 export function loadConfig(env: Env = process.env): AppConfig {
   const url = new URL(required(env, 'MSM_URL'));
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
-      url.pathname !== '/' || url.search || url.hash) {
+    url.pathname !== '/' || url.search || url.hash) {
     throw new Error('MSM_URL must be an HTTP(S) origin without credentials or a path');
   }
   const id = env.MSM_SERVER_ID?.trim();

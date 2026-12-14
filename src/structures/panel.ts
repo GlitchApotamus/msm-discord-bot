@@ -1,4 +1,23 @@
 import type { PanelConfig, ServerOption, ServerStatusDetails } from '../types/index.js';
+import type { Client } from 'discord.js';
+import { Logger } from '../helpers/logger.js';
+
+interface PanelStatusPayload {
+  ok: boolean;
+  servers?: Record<string, {
+    status?: string;
+    startedAt?: string | null;
+    started_at?: string | null;
+    uptimeSeconds?: number | string | null;
+    uptime?: number | string | null;
+    phase?: string | null;
+    players?: { online?: number; max?: number } | number | null;
+    version?: string;
+    mc_version?: string;
+    mcVersion?: string;
+    message?: string | null;
+  }>;
+}
 
 export class PanelClient {
   config: PanelConfig;
@@ -6,13 +25,15 @@ export class PanelClient {
   cookie: string | null;
   loginPromise: Promise<void> | null;
   loginRetryAfter: number;
+  client: Client;
 
-  constructor(config: PanelConfig, fetchImpl: typeof fetch = fetch) {
+  constructor(config: PanelConfig, fetchImpl: typeof fetch = fetch, client: Client = {} as Client) {
     this.config = config;
     this.fetch = fetchImpl;
     this.cookie = null;
     this.loginPromise = null;
     this.loginRetryAfter = 0;
+    this.client = client;
   }
 
   headers(extra: Record<string, string> = {}): Record<string, string> {
@@ -46,8 +67,14 @@ export class PanelClient {
       });
       const location = response.headers.get('location');
       if (location?.startsWith('/login/2fa')) throw new Error('Panel account requires 2FA; use a dedicated account without 2FA');
-      const cookie = response.headers.getSetCookie().find((value) => value.startsWith('msm.sid='))?.split(';')[0];
-      if (response.status !== 302 || location !== '/' || !cookie) {
+      const setCookieValues = response.headers.getSetCookie?.() ?? response.headers.get('set-cookie') ? [response.headers.get('set-cookie')!] : [];
+      const cookie = setCookieValues
+        .flatMap((value) => typeof value === 'string' ? value.split(',') : [value])
+        .find((value) => value.trim().startsWith('msm.sid='))
+        ?.split(';')[0]
+        ?.trim();
+      const isRedirectSuccess = response.status === 302 && (location === '/' || location === '' || location === null);
+      if (!isRedirectSuccess || !cookie) {
         throw new Error(`Panel login failed (HTTP ${response.status}); check credentials and panel configuration`);
       }
       this.cookie = cookie;
@@ -57,12 +84,23 @@ export class PanelClient {
     }
   }
 
+  private authHeaders(cookie?: string | null): Record<string, string> {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      ...this.headers(),
+    };
+    if (cookie) {
+      headers.Cookie = cookie;
+    }
+    return headers;
+  }
+
   async request<T = Record<string, unknown>>(path: string, method = 'GET', retry = true): Promise<T> {
     await this.login();
     const cookie = this.cookie;
     const response = await this.fetch(`${this.config.panelUrl}${path}`, {
       method,
-      headers: this.headers({ Cookie: cookie ?? '', Accept: 'application/json' }),
+      headers: this.authHeaders(cookie),
       redirect: 'manual',
       signal: AbortSignal.timeout(method === 'GET' ? 15000 : 120000),
     });
@@ -71,13 +109,16 @@ export class PanelClient {
       return this.request<T>(path, method, false);
     }
     if (!response.ok) throw new Error(`Panel request failed (HTTP ${response.status})`);
+    const responseText = await response.text();
     let data: T;
     try {
-      data = await response.json() as T;
+      data = JSON.parse(responseText) as T;
     } catch {
-      throw new Error('Panel returned invalid JSON');
+      throw new Error(`Panel returned invalid JSON for ${path}: ${responseText.slice(0, 1000)}`);
     }
-    if ((data as { ok?: boolean })?.ok !== true) throw new Error('Panel returned an unsuccessful response');
+    if ((data as { ok?: boolean })?.ok !== true && !Array.isArray(data) && typeof data !== 'object') {
+      throw new Error(`Panel returned an unsuccessful response for ${path}: ${responseText.slice(0, 1000)}`);
+    }
     return data;
   }
 
@@ -86,7 +127,7 @@ export class PanelClient {
     const cookie = this.cookie;
     const response = await this.fetch(`${this.config.panelUrl}${path}`, {
       method,
-      headers: this.headers({ Cookie: cookie ?? '', Accept: 'application/json' }),
+      headers: this.authHeaders(cookie),
       redirect: 'manual',
       signal: AbortSignal.timeout(method === 'GET' ? 15000 : 120000),
     });
@@ -95,9 +136,11 @@ export class PanelClient {
       return this.requestAny<T>(path, method, false);
     }
     if (response.status === 204) return null;
+    const responseText = await response.text();
     try {
-      return await response.json() as T;
+      return JSON.parse(responseText) as T;
     } catch {
+      Logger.from(this.client).warn('panel', `Panel returned non-JSON for ${path}: ${responseText.slice(0, 1000)}`);
       return null;
     }
   }
@@ -185,41 +228,122 @@ export class PanelClient {
     return null;
   }
 
+  private static extractServerId(candidate: Record<string, unknown>, fallbackId?: string): string | null {
+    const idCandidates = [
+      candidate.server_id,
+      candidate.serverId,
+      candidate.id,
+      candidate.server,
+      candidate.server_id_string,
+      candidate.serverIdString,
+      candidate.uuid,
+    ];
+    for (const value of idCandidates) {
+      if (typeof value === 'string' && value.trim()) return value.trim();
+      if (value && typeof value === 'object') {
+        const nested = value as Record<string, unknown>;
+        const nestedId = this.extractServerId(nested, fallbackId);
+        if (nestedId) return nestedId;
+      }
+    }
+    return typeof fallbackId === 'string' && fallbackId.trim() ? fallbackId.trim() : null;
+  }
+
+  private static extractServerName(candidate: Record<string, unknown>, fallbackName?: string): string | null {
+    const nameCandidates = [
+      candidate.server_name,
+      candidate.serverName,
+      candidate.display_name,
+      candidate.displayName,
+      candidate.name,
+      candidate.title,
+      candidate.label,
+      candidate.serverLabel,
+      candidate.server_label,
+      candidate.hostname,
+    ];
+    for (const value of nameCandidates) {
+      if (typeof value === 'string' && value.trim()) return value.trim();
+      if (value && typeof value === 'object') {
+        const nested = value as Record<string, unknown>;
+        const nestedName = this.extractServerName(nested, fallbackName);
+        if (nestedName) return nestedName;
+      }
+    }
+    return typeof fallbackName === 'string' && fallbackName.trim() ? fallbackName.trim() : null;
+  }
+
   async listServers(): Promise<ServerOption[]> {
-    const payload = await this.requestAny<Record<string, unknown>>('/api/servers');
-    const servers = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+    const candidates = [
+      '/api/servers/live',
+      '/api/servers',
+      '/servers',
+      '/api/v1/servers/live',
+      '/api/v1/servers',
+      '/api/v1/servers/list',
+    ];
 
-    if (!servers || typeof servers !== 'object') return [];
+    for (const path of candidates) {
+      const payload = await this.requestAny<Record<string, unknown>>(path).catch(() => null);
+      if (!payload || typeof payload !== 'object') continue;
 
-    const ifArray = Array.isArray((servers as { servers?: unknown }).servers) ? (servers as { servers?: unknown[] }).servers : undefined;
-    if (ifArray) {
-      return ifArray.flatMap((item) => {
-        if (!item || typeof item !== 'object') return [];
-        const candidate = item as Record<string, unknown>;
-        const id = typeof candidate.server_id === 'string' ? candidate.server_id : typeof candidate.id === 'string' ? candidate.id : typeof candidate.serverId === 'string' ? candidate.serverId : null;
-        const name = typeof candidate.server_name === 'string' ? candidate.server_name : typeof candidate.name === 'string' ? candidate.name : typeof candidate.serverName === 'string' ? candidate.serverName : null;
+      const serversValue = (payload as { servers?: unknown }).servers;
+      const rawServers = Array.isArray(serversValue)
+        ? serversValue
+        : Array.isArray((payload as { items?: unknown }).items)
+          ? (payload as { items?: unknown[] }).items
+          : Array.isArray((payload as { data?: unknown }).data)
+            ? (payload as { data?: unknown[] }).data
+            : undefined;
+
+      if (rawServers) {
+        const parsed = rawServers.flatMap((item) => {
+          if (!item || typeof item !== 'object') return [];
+          const candidate = item as Record<string, unknown>;
+          const id = PanelClient.extractServerId(candidate);
+          const name = PanelClient.extractServerName(candidate, id ?? undefined);
+          if (!id || !name) return [];
+          return [{ id, name }];
+        });
+        if (parsed.length) return parsed;
+      }
+
+      const mapServers = serversValue && typeof serversValue === 'object' && !Array.isArray(serversValue)
+        ? Object.entries(serversValue as Record<string, unknown>)
+        : Object.entries(payload).flatMap(([key, value]) => {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+          return [[key, value] as const];
+        });
+
+      const mapping = mapServers.flatMap(([key, value]) => {
+        if (!value || typeof value !== 'object') {
+          const id = typeof key === 'string' && key.trim() ? key.trim() : null;
+          if (!id) return [];
+          return [{ id, name: id }];
+        }
+
+        const candidate = value as Record<string, unknown>;
+        const id = typeof key === 'string' && key.trim() ? key.trim() : PanelClient.extractServerId(candidate);
+        const name = PanelClient.extractServerName(candidate, id ?? undefined) ?? id ?? key;
         if (!id || !name) return [];
         return [{ id, name }];
       });
+      if (mapping.length) return mapping;
     }
 
-    const mapping = Object.entries(servers).flatMap(([key, value]) => {
-      if (!value || typeof value !== 'object') return [];
-      const server = value as Record<string, unknown>;
-      const id = typeof server.server_id === 'string' ? server.server_id : typeof server.id === 'string' ? server.id : key;
-      const name = typeof server.server_name === 'string' ? server.server_name : typeof server.name === 'string' ? server.name : typeof server.serverName === 'string' ? server.serverName : key;
-      return [{ id, name }];
-    });
-
-    return mapping;
+    const fallback = this.config.serverId ? [{ id: this.config.serverId, name: this.config.serverId }] : [];
+    return fallback;
   }
 
   async resolveVersion(serverId = this.config.serverId): Promise<string | null> {
     if (!serverId) return null;
     const candidates = [
       `/api/servers/${encodeURIComponent(serverId)}`,
-      '/api/servers',
+      `/servers/${encodeURIComponent(serverId)}`,
+      `/api/v1/servers/${encodeURIComponent(serverId)}`,
       '/api/servers/live',
+      '/servers',
+      '/api/v1/servers',
     ];
 
     for (const path of candidates) {
@@ -238,47 +362,66 @@ export class PanelClient {
   }
 
   async statusDetails(serverId = this.config.serverId): Promise<ServerStatusDetails> {
-    const data = await this.request<{
-      ok: boolean; servers?: Record<string, {
-        status?: string;
-        startedAt?: string | null;
-        started_at?: string | null;
-        uptimeSeconds?: number | string | null;
-        uptime?: number | string | null;
-        phase?: string | null;
-        players?: { online?: number; max?: number } | number | null;
-        version?: string;
-        mc_version?: string;
-        mcVersion?: string;
-        message?: string | null;
-      }>
-    }>('/api/servers/live');
+    const routes = ['/api/servers/live', '/servers/live', '/api/v1/servers/live'];
+    let lastError: unknown = null;
     if (!serverId) throw new Error('No server ID was provided; choose a server from the available list');
-    const server = data.servers?.[serverId];
-    if (!server || typeof server.status !== 'string' || !server.status) {
-      throw new Error('Configured server not found in panel status; check its ID and account permissions');
-    }
 
-    const status = server.status.toLowerCase();
-    const startedAtValue = typeof server.startedAt === 'string' ? server.startedAt : typeof server.started_at === 'string' ? server.started_at : null;
-    const startedAt = startedAtValue ? Date.parse(startedAtValue) : Number.NaN;
-    const playerInfo = typeof server.players === 'object' && server.players !== null ? server.players : { online: 0, max: 0 };
-    const playersOnline = typeof playerInfo === 'object' && typeof playerInfo.online === 'number' ? playerInfo.online : typeof server.players === 'number' ? server.players : 0;
-    const maxPlayers = typeof playerInfo === 'object' && typeof playerInfo.max === 'number' ? playerInfo.max : 0;
-    const parsedUptime = typeof server.uptimeSeconds === 'number' ? server.uptimeSeconds : typeof server.uptime === 'number' ? server.uptime : typeof server.uptimeSeconds === 'string' ? Number(server.uptimeSeconds) : typeof server.uptime === 'string' ? Number(server.uptime) : Number.NaN;
-    const motd = typeof server.message === 'string' && server.message.trim() ? server.message.trim() : typeof server.phase === 'string' && server.phase.trim() ? server.phase.trim() : (status === 'running' ? 'Welcome to this shit hold' : status);
-    return {
-      status: server.status,
-      players: playersOnline,
-      maxPlayers,
-      uptimeSeconds: Number.isFinite(parsedUptime) ? Math.max(0, Math.floor(parsedUptime)) : Number.isFinite(startedAt) ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0,
-      message: motd,
-    };
+    for (const route of routes) {
+      try {
+        const payload = await this.request<PanelStatusPayload>(route);
+        const server = payload.servers?.[serverId];
+        if (server && typeof server.status === 'string' && server.status) {
+          const status = server.status.toLowerCase();
+          const startedAtValue = typeof server.startedAt === 'string' ? server.startedAt : typeof server.started_at === 'string' ? server.started_at : null;
+          const startedAt = startedAtValue ? Date.parse(startedAtValue) : Number.NaN;
+          const playerInfo = typeof server.players === 'object' && server.players !== null ? server.players : { online: 0, max: 0 };
+          const playersOnline = typeof playerInfo === 'object' && typeof playerInfo.online === 'number' ? playerInfo.online : typeof server.players === 'number' ? server.players : 0;
+          const maxPlayers = typeof playerInfo === 'object' && typeof playerInfo.max === 'number' ? playerInfo.max : 0;
+          const parsedUptime = typeof server.uptimeSeconds === 'number' ? server.uptimeSeconds : typeof server.uptime === 'number' ? server.uptime : typeof server.uptimeSeconds === 'string' ? Number(server.uptimeSeconds) : typeof server.uptime === 'string' ? Number(server.uptime) : Number.NaN;
+          const motd = typeof server.message === 'string' && server.message.trim() ? server.message.trim() : typeof server.phase === 'string' && server.phase.trim() ? server.phase.trim() : (status === 'running' ? 'Welcome to this shit hold' : status);
+          return {
+            status: server.status,
+            players: playersOnline,
+            maxPlayers,
+            uptimeSeconds: Number.isFinite(parsedUptime) ? Math.max(0, Math.floor(parsedUptime)) : Number.isFinite(startedAt) ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0,
+            message: motd,
+          };
+        }
+        lastError = new Error('Configured server not found in panel status; check its ID and account permissions');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const statusCode = /HTTP (\d+)/.exec(message)?.[1];
+        if (statusCode && ['404', '405'].includes(statusCode)) {
+          lastError = error;
+          continue;
+        }
+        throw error;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('Panel status request failed');
   }
 
   async action(action: 'start' | 'stop' | 'restart', serverId = this.config.serverId): Promise<void> {
     if (!serverId) throw new Error('No server selected; provide a server_id option or set MSM_SERVER_ID');
     if (!['start', 'stop', 'restart'].includes(action)) throw new Error('Invalid power action');
-    await this.request(`/api/servers/${encodeURIComponent(serverId)}/${action}`, 'POST');
+    const routes = [
+      `/api/servers/${encodeURIComponent(serverId)}/${action}`,
+      `/servers/${encodeURIComponent(serverId)}/${action}`,
+      `/api/v1/servers/${encodeURIComponent(serverId)}/${action}`,
+    ];
+    let lastError: unknown = null;
+    for (const route of routes) {
+      try {
+        const payload = await this.request<Record<string, unknown>>(route, 'POST');
+        if (payload && typeof payload === 'object' && 'ok' in payload && payload.ok === false) {
+          const message = typeof payload.error === 'string' && payload.error.trim() ? payload.error.trim() : `Panel ${action} request rejected for ${serverId}`;
+          throw new Error(message);
+        }
+        return;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error(`Panel ${action} request failed`);
   }
 }
